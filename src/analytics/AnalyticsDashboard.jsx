@@ -6,6 +6,7 @@ import {
   useBreakdown,
   useEventNames,
   useFunnel,
+  useGrowth,
   useLiveEvents,
 } from "./useAnalyticsData";
 
@@ -69,6 +70,121 @@ export function StatTile({ label, value, sub }) {
       <div style={{ ...cardTitleStyle, marginBottom: 4 }}>{label}</div>
       <div style={{ fontSize: 26, fontWeight: 700, color: p.text, fontFamily: font }}>{value}</div>
       {sub && <div style={{ fontSize: 11, color: p.textDim, fontFamily: font, marginTop: 2 }}>{sub}</div>}
+    </div>
+  );
+}
+
+function Delta({ current, previous, vs }) {
+  const cur = Number(current);
+  const prev = Number(previous);
+  if (!prev) return <span style={{ fontSize: 11, color: p.textDim, fontFamily: font }}>vs {vs}: —</span>;
+  const pct = Math.round(((cur - prev) / prev) * 100);
+  const up = pct >= 0;
+  return (
+    <span style={{ fontSize: 11, fontFamily: font, color: up ? "#0CA30C" : p.danger, fontWeight: 600 }}>
+      {up ? "▲" : "▼"} {Math.abs(pct)}%
+      <span style={{ color: p.textDim, fontWeight: 400 }}> vs {vs}</span>
+    </span>
+  );
+}
+
+export function GrowthTiles({ active }) {
+  const stickiness =
+    active && Number(active.mau) > 0 ? Math.round((Number(active.dau) / Number(active.mau)) * 100) + "%" : "—";
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
+      <StatTile
+        label="Daily active users"
+        value={active ? compact(active.dau) : "—"}
+        sub={active && <Delta current={active.dau} previous={active.prev_dau} vs="yesterday" />}
+      />
+      <StatTile
+        label="Weekly active users"
+        value={active ? compact(active.wau) : "—"}
+        sub={active && <Delta current={active.wau} previous={active.prev_wau} vs="prior week" />}
+      />
+      <StatTile
+        label="Monthly active users"
+        value={active ? compact(active.mau) : "—"}
+        sub={active && <Delta current={active.mau} previous={active.prev_mau} vs="prior month" />}
+      />
+      <StatTile label="Stickiness (DAU/MAU)" value={stickiness} sub="How often monthly users return daily" />
+    </div>
+  );
+}
+
+export function RetentionGrid({ rows }) {
+  const byCohort = new Map();
+  for (const r of rows) {
+    if (!byCohort.has(r.cohort_week)) {
+      byCohort.set(r.cohort_week, { size: Number(r.cohort_size), offsets: new Map() });
+    }
+    byCohort.get(r.cohort_week).offsets.set(Number(r.week_offset), Number(r.active_users));
+  }
+  const cohorts = [...byCohort.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  const maxOffset = Math.max(0, ...rows.map((r) => Number(r.week_offset)));
+  const cellW = 52;
+
+  if (cohorts.length === 0) {
+    return (
+      <div style={{ padding: 24, textAlign: "center", fontSize: 12, color: p.textDim, fontFamily: font }}>
+        Retention appears once users have been active across multiple weeks.
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ overflowX: "auto" }}>
+      <table style={{ borderCollapse: "separate", borderSpacing: 2, fontFamily: font, fontSize: 11 }}>
+        <thead>
+          <tr>
+            <th style={{ textAlign: "left", padding: "4px 10px 4px 0", color: p.textDim, fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5, whiteSpace: "nowrap" }}>Cohort</th>
+            <th style={{ textAlign: "right", padding: "4px 10px", color: p.textDim, fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5 }}>Users</th>
+            {Array.from({ length: maxOffset + 1 }, (_, i) => (
+              <th key={i} style={{ padding: 4, color: p.textDim, fontSize: 10, fontFamily: mono, minWidth: cellW }}>W{i}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {cohorts.map(([week, c]) => (
+            <tr key={week}>
+              <td style={{ padding: "4px 10px 4px 0", color: p.textMuted, whiteSpace: "nowrap" }}>
+                {new Date(week).toLocaleDateString([], { month: "short", day: "numeric" })}
+              </td>
+              <td style={{ padding: "4px 10px", color: p.text, textAlign: "right", fontFamily: mono, fontVariantNumeric: "tabular-nums" }}>
+                {c.size.toLocaleString()}
+              </td>
+              {Array.from({ length: maxOffset + 1 }, (_, i) => {
+                const activeUsers = c.offsets.get(i);
+                if (activeUsers == null) {
+                  return <td key={i} style={{ minWidth: cellW }} />;
+                }
+                const pct = c.size > 0 ? activeUsers / c.size : 0;
+                const alpha = 0.08 + pct * 0.82;
+                return (
+                  <td
+                    key={i}
+                    title={`${activeUsers.toLocaleString()} of ${c.size.toLocaleString()} users active`}
+                    style={{
+                      minWidth: cellW,
+                      textAlign: "center",
+                      padding: "6px 4px",
+                      borderRadius: 4,
+                      background: `rgba(57,135,229,${alpha.toFixed(2)})`,
+                      color: pct > 0.5 ? "#0B0B0B" : p.text,
+                      fontFamily: mono,
+                      fontVariantNumeric: "tabular-nums",
+                      fontWeight: 600,
+                    }}
+                  >
+                    {Math.round(pct * 100)}%
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -541,6 +657,7 @@ export default function AnalyticsDashboard() {
   const [showTable, setShowTable] = useState(false);
   const { totals, series, topEvents, loading, error, refetch } = useAnalytics(preset);
   const eventNames = useEventNames();
+  const { active, retention } = useGrowth();
 
   useEffect(() => {
     const t = setInterval(refetch, 60000);
@@ -565,6 +682,18 @@ export default function AnalyticsDashboard() {
 
   return (
     <div>
+      {isEmpty && <SetupGuide />}
+
+      <div style={{ marginBottom: 24 }}>
+        <div style={{ ...cardTitleStyle, marginBottom: 10 }}>Growth — as of today</div>
+        <GrowthTiles active={active} />
+      </div>
+
+      <div style={{ ...cardStyle, marginBottom: 24 }}>
+        <div style={{ ...cardTitleStyle, marginBottom: 14 }}>Weekly retention — % of each cohort active in later weeks</div>
+        <RetentionGrid rows={retention} />
+      </div>
+
       <div style={{ display: "flex", gap: 10, marginBottom: 20, flexWrap: "wrap", alignItems: "center" }}>
         <div style={{ display: "flex", borderRadius: 8, border: `1px solid ${p.borderLight}`, overflow: "hidden" }}>
           {RANGE_PRESETS.map((r) => (
@@ -581,8 +710,6 @@ export default function AnalyticsDashboard() {
         </button>
         {error && <span style={{ fontSize: 12, color: p.danger, fontFamily: font }}>Failed to load — has analytics-schema.sql been run?</span>}
       </div>
-
-      {isEmpty && <SetupGuide />}
 
       <div style={{ opacity: loading && hasData ? 0.6 : 1, transition: "opacity 0.2s" }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10, marginBottom: 20 }}>

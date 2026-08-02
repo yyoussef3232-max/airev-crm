@@ -145,6 +145,8 @@ Use the same user id in `od.identify()` (frontend) and `distinct_id`
 
 | Question | Where |
 |---|---|
+| DAU / WAU / MAU and growth vs prior period? | Growth tiles (top of dashboard) |
+| Do users come back? (investor slide material) | Weekly retention cohort grid |
 | How many unique users this week? | KPI tiles / trend chart (Users) |
 | How many agent calls, and trending how? | Top events + trend |
 | Which agents get used the most? | **Breakdown**: `Agent Call` by `agent` |
@@ -155,7 +157,10 @@ Use the same user id in `od.identify()` (frontend) and `distinct_id`
 
 ## Dashboard features
 
-- **Date range filter** — today (hourly), last 7/30/90 days; scopes everything.
+- **Growth section (as of today)** — DAU/WAU/MAU with period-over-period
+  growth deltas, stickiness (DAU/MAU), and weekly retention cohorts.
+- **Date range filter** — today (hourly), last 7/30/90 days; scopes everything
+  below it.
 - **KPIs** — events, unique users, sessions, events per user.
 - **Trend chart** — events or unique users over time, with hover readout and a
   table view.

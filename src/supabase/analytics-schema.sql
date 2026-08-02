@@ -93,6 +93,63 @@ language sql stable as $$
   limit 200;
 $$;
 
+-- Investor-grade growth metrics: DAU/WAU/MAU now, plus the immediately
+-- preceding equivalent window for period-over-period growth.
+create or replace function analytics_active_users()
+returns table(dau bigint, wau bigint, mau bigint, prev_dau bigint, prev_wau bigint, prev_mau bigint)
+language sql stable as $$
+  select
+    (select count(distinct distinct_id) from analytics_events
+      where created_at >= now() - interval '1 day') as dau,
+    (select count(distinct distinct_id) from analytics_events
+      where created_at >= now() - interval '7 days') as wau,
+    (select count(distinct distinct_id) from analytics_events
+      where created_at >= now() - interval '30 days') as mau,
+    (select count(distinct distinct_id) from analytics_events
+      where created_at >= now() - interval '2 days'
+        and created_at < now() - interval '1 day') as prev_dau,
+    (select count(distinct distinct_id) from analytics_events
+      where created_at >= now() - interval '14 days'
+        and created_at < now() - interval '7 days') as prev_wau,
+    (select count(distinct distinct_id) from analytics_events
+      where created_at >= now() - interval '60 days'
+        and created_at < now() - interval '30 days') as prev_mau;
+$$;
+
+-- Weekly retention cohorts: users grouped by first-seen week, then the
+-- number still active in each subsequent week.
+create or replace function analytics_weekly_retention(weeks_back int default 8)
+returns table(cohort_week date, cohort_size bigint, week_offset int, active_users bigint)
+language sql stable as $$
+  with firsts as (
+    select distinct_id, date_trunc('week', min(created_at))::date as cohort_week
+    from analytics_events
+    group by 1
+  ),
+  recent as (
+    select * from firsts
+    where cohort_week >= date_trunc('week', now() - make_interval(weeks => weeks_back))::date
+  ),
+  cohorts as (
+    select cohort_week, count(*) as cohort_size
+    from recent
+    group by 1
+  ),
+  activity as (
+    select f.cohort_week,
+           ((date_trunc('week', e.created_at)::date - f.cohort_week) / 7)::int as week_offset,
+           count(distinct e.distinct_id) as active_users
+    from analytics_events e
+    join recent f using (distinct_id)
+    group by 1, 2
+  )
+  select c.cohort_week, c.cohort_size, a.week_offset, a.active_users
+  from cohorts c
+  join activity a using (cohort_week)
+  where a.week_offset >= 0
+  order by 1, 3;
+$$;
+
 -- Feature-usage breakdown: split an event (or all events) by a property value,
 -- e.g. "Agent Call" by agent name, or "$pageview" by $path.
 create or replace function analytics_property_breakdown(

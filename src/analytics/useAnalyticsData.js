@@ -97,6 +97,29 @@ export function useEventNames() {
   return names;
 }
 
+export function useGrowth() {
+  const [active, setActive] = useState(null);
+  const [retention, setRetention] = useState([]);
+
+  const fetchGrowth = useCallback(async () => {
+    const [activeRes, retentionRes] = await Promise.all([
+      supabase.rpc("analytics_active_users"),
+      supabase.rpc("analytics_weekly_retention", { weeks_back: 8 }),
+    ]);
+    if (!activeRes.error && activeRes.data?.[0]) setActive(activeRes.data[0]);
+    if (!retentionRes.error && retentionRes.data) setRetention(retentionRes.data);
+    if (activeRes.error) console.error("Growth error:", activeRes.error.message);
+  }, []);
+
+  useEffect(() => {
+    fetchGrowth();
+    const t = setInterval(fetchGrowth, 120000);
+    return () => clearInterval(t);
+  }, [fetchGrowth]);
+
+  return { active, retention };
+}
+
 export function useBreakdown(presetId, eventFilter, prop) {
   const [rows, setRows] = useState([]);
   const [keys, setKeys] = useState([]);
