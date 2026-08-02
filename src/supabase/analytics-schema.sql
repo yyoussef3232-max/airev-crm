@@ -186,6 +186,86 @@ language sql stable as $$
   limit 100;
 $$;
 
+-- Per-user explorer: ranked user list with usage rollups. "tokens" sums the
+-- numeric `tokens` property across the user's events (agent calls).
+create or replace function analytics_users_list(
+  from_ts timestamptz,
+  to_ts timestamptz,
+  search text default null,
+  lim int default 50
+)
+returns table(
+  distinct_id text,
+  events bigint,
+  sessions bigint,
+  tokens numeric,
+  first_seen timestamptz,
+  last_seen timestamptz
+)
+language sql stable as $$
+  select e.distinct_id,
+         count(*) as events,
+         count(distinct e.session_id) as sessions,
+         coalesce(sum(case when e.properties->>'tokens' ~ '^[0-9]+(\.[0-9]+)?$'
+                           then (e.properties->>'tokens')::numeric else 0 end), 0) as tokens,
+         min(e.created_at) as first_seen,
+         max(e.created_at) as last_seen
+  from analytics_events e
+  where e.created_at >= from_ts and e.created_at < to_ts
+    and (search is null or e.distinct_id ilike '%' || search || '%')
+  group by 1
+  order by 2 desc
+  limit lim;
+$$;
+
+-- One user's event mix in the period.
+create or replace function analytics_user_top_events(uid text, from_ts timestamptz, to_ts timestamptz)
+returns table(event_name text, events bigint)
+language sql stable as $$
+  select e.event_name, count(*) as events
+  from analytics_events e
+  where e.distinct_id = uid
+    and e.created_at >= from_ts and e.created_at < to_ts
+  group by 1
+  order by 2 desc
+  limit 10;
+$$;
+
+-- One user's usage split by a property: models, agents, plugins, paths…
+-- "total" sums the numeric `tokens` property per value, so the same call
+-- answers both "which models" and "tokens per model".
+create or replace function analytics_user_breakdown(
+  uid text,
+  prop text,
+  from_ts timestamptz,
+  to_ts timestamptz,
+  lim int default 10
+)
+returns table(value text, events bigint, tokens numeric)
+language sql stable as $$
+  select e.properties->>prop as value,
+         count(*) as events,
+         coalesce(sum(case when e.properties->>'tokens' ~ '^[0-9]+(\.[0-9]+)?$'
+                           then (e.properties->>'tokens')::numeric else 0 end), 0) as tokens
+  from analytics_events e
+  where e.distinct_id = uid
+    and e.created_at >= from_ts and e.created_at < to_ts
+    and e.properties ? prop
+  group by 1
+  order by 2 desc
+  limit lim;
+$$;
+
+-- Sum a numeric property across the period (e.g. total tokens spent).
+create or replace function analytics_property_sum(prop text, from_ts timestamptz, to_ts timestamptz)
+returns numeric
+language sql stable as $$
+  select coalesce(sum(case when e.properties->>prop ~ '^[0-9]+(\.[0-9]+)?$'
+                           then (e.properties->>prop)::numeric else 0 end), 0)
+  from analytics_events e
+  where e.created_at >= from_ts and e.created_at < to_ts;
+$$;
+
 -- Sequential funnel: for each step, counts users who did it *after* completing
 -- the previous step (earliest-occurrence matching, Mixpanel-style).
 create or replace function analytics_funnel(step_names text[], from_ts timestamptz, to_ts timestamptz)

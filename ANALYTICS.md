@@ -132,10 +132,19 @@ async function track(event, distinctId, props = {}) {
 await track("Agent Call", userId, {
   agent: agentName,
   model: "gpt-4o",
+  plugin: pluginName,         // when a plugin/tool is involved
   tokens: usage.total_tokens,
   latency_ms: elapsed,
   status: "success",          // or "error"
 });
+```
+
+The property names `model`, `agent`, `plugin`, `feature`, and `tokens` are
+special: the Users explorer builds its per-user profile sections (models used,
+agents used, plugins used, token spend) from exactly these keys, and `tokens`
+is summed into total/per-user/per-model token-spend metrics.
+
+```js
 ```
 
 Use the same user id in `od.identify()` (frontend) and `distinct_id`
@@ -154,6 +163,9 @@ Use the same user id in `od.identify()` (frontend) and `distinct_id`
 | Which pages do people actually visit? | **Breakdown**: `$pageview` by `$path` |
 | Do signups convert to agent usage? | **Funnel**: Signup Completed → Agent Call |
 | What's happening right now? | Live feed |
+| What is user X doing — models, agents, plugins, tokens? | **Users** table → click a user |
+| Who are the heaviest users / token spenders? | **Users** table (ranked, searchable) |
+| Total token spend this period? | Tokens spent KPI tile |
 
 ## Dashboard features
 
@@ -167,6 +179,9 @@ Use the same user id in `od.identify()` (frontend) and `distinct_id`
 - **Top events** — ranked by volume with unique-user counts.
 - **Feature usage breakdown** — split any event (or all events) by any
   property: agent calls by agent, feature usage by feature, page views by path.
+- **Users explorer** — searchable per-user table (events, sessions, tokens,
+  last seen); click any user for their full profile: top events, models,
+  agents, plugins, features, pages, and a recent-activity feed.
 - **Funnels** — pick 2–5 events; conversion is computed server-side with
   sequential matching (a user must do step N *after* step N−1), like Mixpanel.
   Step choices are remembered per browser.

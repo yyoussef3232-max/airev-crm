@@ -8,6 +8,8 @@ import {
   useFunnel,
   useGrowth,
   useLiveEvents,
+  useUserDetail,
+  useUsers,
 } from "./useAnalyticsData";
 
 function compact(n) {
@@ -591,6 +593,161 @@ function BreakdownCard({ eventNames, presetId }) {
   );
 }
 
+export function BarList({ rows, valueLabel }) {
+  const max = Math.max(1, ...rows.map((r) => Number(r.events)));
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {rows.map((r) => (
+        <div key={r.value} style={{ display: "grid", gridTemplateColumns: "minmax(70px, 150px) 1fr 110px", gap: 10, alignItems: "center" }}>
+          <span style={{ fontSize: 12, color: p.text, fontFamily: font, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.value}>
+            {r.value}
+          </span>
+          <div style={{ height: 12 }}>
+            <div style={{ width: `${Math.max(2, (Number(r.events) / max) * 100)}%`, height: "100%", background: chart.series, borderRadius: "0 4px 4px 0" }} />
+          </div>
+          <span style={{ fontSize: 11, fontFamily: mono, color: p.textMuted, textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+            <span style={{ color: p.text, fontWeight: 600 }}>{Number(r.events).toLocaleString()}</span>
+            {Number(r.tokens) > 0 && ` · ${compact(r.tokens)} tok`}
+            {valueLabel && !Number(r.tokens) && ` ${valueLabel}`}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const PROFILE_SECTIONS = [
+  ["model", "Models used"],
+  ["agent", "Agents used"],
+  ["plugin", "Plugins used"],
+  ["feature", "Features used"],
+  ["$path", "Pages visited"],
+];
+
+function UserModal({ user, presetId, onClose }) {
+  const detail = useUserDetail(user?.distinct_id, presetId);
+  if (!user) return null;
+  return (
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 100, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, backdropFilter: "blur(4px)" }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: p.surface, border: `1px solid ${p.border}`, borderRadius: 14, width: "100%", maxWidth: 640, maxHeight: "90vh", overflow: "auto", padding: "26px 30px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 4 }}>
+          <div style={{ minWidth: 0 }}>
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: p.text, fontFamily: mono, overflowWrap: "anywhere" }}>{user.distinct_id}</h2>
+            <div style={{ marginTop: 6, fontSize: 12, color: p.textMuted, fontFamily: font }}>
+              First seen {new Date(user.first_seen).toLocaleDateString()} · Last seen {new Date(user.last_seen).toLocaleString()}
+            </div>
+          </div>
+          <button onClick={onClose} style={{ width: 28, height: 28, borderRadius: 6, border: `1px solid ${p.border}`, background: "transparent", color: p.textDim, fontSize: 14, cursor: "pointer", flexShrink: 0 }}>×</button>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: 10, margin: "16px 0 20px" }}>
+          {[
+            ["Events", compact(user.events)],
+            ["Sessions", compact(user.sessions)],
+            ["Tokens spent", compact(user.tokens)],
+          ].map(([label, value]) => (
+            <div key={label} style={{ background: p.bg, border: `1px solid ${p.border}`, borderRadius: 10, padding: "10px 14px" }}>
+              <div style={{ fontSize: 10, fontWeight: 700, color: p.textDim, letterSpacing: 0.5, textTransform: "uppercase", fontFamily: font, marginBottom: 2 }}>{label}</div>
+              <div style={{ fontSize: 18, fontWeight: 700, color: p.text, fontFamily: font }}>{value}</div>
+            </div>
+          ))}
+        </div>
+
+        {!detail && <div style={{ padding: 30, textAlign: "center", color: p.textDim, fontSize: 12, fontFamily: font }}>Loading profile…</div>}
+
+        {detail && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            {detail.topEvents.length > 0 && (
+              <div>
+                <div style={{ ...cardTitleStyle, marginBottom: 10 }}>Top events</div>
+                <BarList rows={detail.topEvents.map((e) => ({ value: e.event_name, events: e.events, tokens: 0 }))} />
+              </div>
+            )}
+            {PROFILE_SECTIONS.filter(([prop]) => detail.breakdowns[prop]).map(([prop, label]) => (
+              <div key={prop}>
+                <div style={{ ...cardTitleStyle, marginBottom: 10 }}>{label}</div>
+                <BarList rows={detail.breakdowns[prop]} />
+              </div>
+            ))}
+            <div>
+              <div style={{ ...cardTitleStyle, marginBottom: 10 }}>Recent activity</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 5, maxHeight: 220, overflowY: "auto" }}>
+                {detail.recent.map((e) => (
+                  <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 10px", borderRadius: 8, background: p.bg, border: `1px solid ${p.border}`, fontSize: 12 }}>
+                    <span style={{ fontFamily: mono, fontSize: 11, color: p.textDim, whiteSpace: "nowrap" }}>
+                      {new Date(e.created_at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                    <span style={{ color: p.text, fontWeight: 600, fontFamily: font, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.event_name}</span>
+                    {(e.properties?.agent || e.properties?.model || e.properties?.feature) && (
+                      <span style={{ fontSize: 11, color: p.textDim, fontFamily: mono, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {[e.properties.agent, e.properties.model, e.properties.feature].filter(Boolean).join(" · ")}
+                      </span>
+                    )}
+                  </div>
+                ))}
+                {detail.recent.length === 0 && <div style={{ padding: 16, textAlign: "center", color: p.textDim, fontSize: 12, fontFamily: font }}>No activity in this period.</div>}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function UsersCard({ presetId }) {
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState(null);
+  const { users, loading } = useUsers(presetId, search);
+
+  return (
+    <div style={{ ...cardStyle, marginBottom: 20 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
+        <span style={cardTitleStyle}>Users — per-user usage</span>
+        <input
+          type="text"
+          placeholder="Search user id…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          style={{ padding: "7px 12px", borderRadius: 8, border: `1px solid ${p.borderLight}`, background: p.bg, color: p.text, fontSize: 12, fontFamily: font, outline: "none", width: 220 }}
+        />
+      </div>
+      <div style={{ opacity: loading && users.length ? 0.6 : 1, transition: "opacity 0.2s", overflowX: "auto" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: font, fontSize: 12 }}>
+          <thead>
+            <tr>
+              {["User", "Events", "Sessions", "Tokens", "Last seen"].map((h, i) => (
+                <th key={h} style={{ textAlign: i === 0 ? "left" : "right", padding: "8px 12px", color: p.textDim, fontSize: 10, textTransform: "uppercase", letterSpacing: 0.5, borderBottom: `1px solid ${p.border}`, whiteSpace: "nowrap" }}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {users.map((u) => (
+              <tr
+                key={u.distinct_id}
+                onClick={() => setSelected(u)}
+                style={{ cursor: "pointer" }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = p.surfaceHover)}
+                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              >
+                <td style={{ padding: "9px 12px", color: p.text, fontFamily: mono, fontSize: 11, borderBottom: `1px solid ${p.border}`, maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{u.distinct_id}</td>
+                <td style={{ padding: "9px 12px", color: p.text, textAlign: "right", fontFamily: mono, fontVariantNumeric: "tabular-nums", fontWeight: 600, borderBottom: `1px solid ${p.border}` }}>{Number(u.events).toLocaleString()}</td>
+                <td style={{ padding: "9px 12px", color: p.textMuted, textAlign: "right", fontFamily: mono, fontVariantNumeric: "tabular-nums", borderBottom: `1px solid ${p.border}` }}>{Number(u.sessions).toLocaleString()}</td>
+                <td style={{ padding: "9px 12px", color: p.textMuted, textAlign: "right", fontFamily: mono, fontVariantNumeric: "tabular-nums", borderBottom: `1px solid ${p.border}` }}>{Number(u.tokens) > 0 ? compact(u.tokens) : "—"}</td>
+                <td style={{ padding: "9px 12px", color: p.textDim, textAlign: "right", fontFamily: mono, fontSize: 11, borderBottom: `1px solid ${p.border}`, whiteSpace: "nowrap" }}>{new Date(u.last_seen).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</td>
+              </tr>
+            ))}
+            {users.length === 0 && (
+              <tr><td colSpan={5} style={{ padding: 30, textAlign: "center", color: p.textDim }}>No users in this period{search ? " matching your search" : ""}.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {selected && <UserModal user={selected} presetId={presetId} onClose={() => setSelected(null)} />}
+    </div>
+  );
+}
+
 function LiveFeed() {
   const events = useLiveEvents(50);
   return (
@@ -655,7 +812,7 @@ export default function AnalyticsDashboard() {
   const [preset, setPreset] = useState("30d");
   const [metric, setMetric] = useState("events");
   const [showTable, setShowTable] = useState(false);
-  const { totals, series, topEvents, loading, error, refetch } = useAnalytics(preset);
+  const { totals, tokens, series, topEvents, loading, error, refetch } = useAnalytics(preset);
   const eventNames = useEventNames();
   const { active, retention } = useGrowth();
 
@@ -717,6 +874,7 @@ export default function AnalyticsDashboard() {
           <StatTile label="Unique users" value={hasData ? compact(totals.users) : "—"} />
           <StatTile label="Sessions" value={hasData ? compact(totals.sessions) : "—"} />
           <StatTile label="Events per user" value={eventsPerUser} />
+          {tokens > 0 && <StatTile label="Tokens spent" value={compact(tokens)} />}
         </div>
 
         <div style={{ ...cardStyle, marginBottom: 20 }}>
@@ -749,6 +907,8 @@ export default function AnalyticsDashboard() {
         </div>
 
         <BreakdownCard eventNames={eventNames} presetId={preset} />
+
+        <UsersCard presetId={preset} />
 
         <LiveFeed />
       </div>

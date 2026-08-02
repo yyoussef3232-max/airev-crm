@@ -43,7 +43,7 @@ function fillBuckets(rows, from, to, granularity) {
 }
 
 export function useAnalytics(presetId) {
-  const [data, setData] = useState({ totals: null, series: [], topEvents: [] });
+  const [data, setData] = useState({ totals: null, tokens: 0, series: [], topEvents: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -53,10 +53,11 @@ export function useAnalytics(presetId) {
     const args = { from_ts: from.toISOString(), to_ts: to.toISOString() };
     const seriesFn = granularity === "hour" ? "analytics_hourly_stats" : "analytics_daily_stats";
 
-    const [totalsRes, seriesRes, topRes] = await Promise.all([
+    const [totalsRes, seriesRes, topRes, tokensRes] = await Promise.all([
       supabase.rpc("analytics_totals", args),
       supabase.rpc(seriesFn, args),
       supabase.rpc("analytics_top_events", { ...args, lim: 10 }),
+      supabase.rpc("analytics_property_sum", { ...args, prop: "tokens" }),
     ]);
 
     const firstError = totalsRes.error || seriesRes.error || topRes.error;
@@ -67,6 +68,7 @@ export function useAnalytics(presetId) {
       setError(null);
       setData({
         totals: totalsRes.data?.[0] || { events: 0, users: 0, sessions: 0 },
+        tokens: tokensRes.error ? 0 : Number(tokensRes.data) || 0,
         series: fillBuckets(seriesRes.data || [], from, to, granularity),
         topEvents: topRes.data || [],
       });
@@ -182,6 +184,79 @@ export function useFunnel() {
   }, []);
 
   return { steps, loading, run };
+}
+
+export function useUsers(presetId, search) {
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setLoading(true);
+    const { from, to } = rangeToWindow(presetId);
+    const t = setTimeout(() => {
+      supabase
+        .rpc("analytics_users_list", {
+          from_ts: from.toISOString(),
+          to_ts: to.toISOString(),
+          search: search?.trim() || null,
+          lim: 50,
+        })
+        .then(({ data, error }) => {
+          if (error) console.error("Users list error:", error.message);
+          setUsers(error ? [] : data || []);
+          setLoading(false);
+        });
+    }, search ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [presetId, search]);
+
+  return { users, loading };
+}
+
+const PROFILE_PROPS = ["model", "agent", "plugin", "feature", "$path"];
+
+export function useUserDetail(uid, presetId) {
+  const [detail, setDetail] = useState(null);
+
+  useEffect(() => {
+    if (!uid) {
+      setDetail(null);
+      return;
+    }
+    let cancelled = false;
+    const { from, to } = rangeToWindow(presetId);
+    const args = { uid, from_ts: from.toISOString(), to_ts: to.toISOString() };
+
+    Promise.all([
+      supabase.rpc("analytics_user_top_events", args),
+      ...PROFILE_PROPS.map((prop) => supabase.rpc("analytics_user_breakdown", { ...args, prop })),
+      supabase
+        .from("analytics_events")
+        .select("id, event_name, properties, created_at")
+        .eq("distinct_id", uid)
+        .order("created_at", { ascending: false })
+        .limit(30),
+    ]).then(([topRes, ...rest]) => {
+      if (cancelled) return;
+      const recentRes = rest.pop();
+      const breakdowns = {};
+      PROFILE_PROPS.forEach((prop, i) => {
+        const rows = rest[i].error ? [] : rest[i].data || [];
+        if (rows.length) breakdowns[prop] = rows;
+      });
+      setDetail({
+        topEvents: topRes.error ? [] : topRes.data || [],
+        breakdowns,
+        recent: recentRes.error ? [] : recentRes.data || [],
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [uid, presetId]);
+
+  return detail;
 }
 
 export function useLiveEvents(limit = 50) {
