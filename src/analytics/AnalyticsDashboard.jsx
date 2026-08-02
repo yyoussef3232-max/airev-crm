@@ -3,6 +3,7 @@ import { font, mono, p, chart } from "../theme";
 import {
   RANGE_PRESETS,
   useAnalytics,
+  useBreakdown,
   useEventNames,
   useFunnel,
   useLiveEvents,
@@ -402,6 +403,78 @@ function FunnelCard({ eventNames, presetId }) {
   );
 }
 
+function BreakdownCard({ eventNames, presetId }) {
+  const [eventFilter, setEventFilter] = useState("");
+  const [prop, setProp] = useState("");
+  const { rows, keys, loading } = useBreakdown(presetId, eventFilter, prop);
+
+  // Pick a sensible default property once keys arrive: a custom key like
+  // "agent" or "feature" if the product sends one, otherwise page path.
+  useEffect(() => {
+    if (prop && keys.includes(prop)) return;
+    const preferred = keys.find((k) => ["agent", "agent_id", "agent_name", "feature", "plan"].includes(k));
+    setProp(preferred || (keys.includes("$path") ? "$path" : keys[0] || ""));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keys]);
+
+  const max = Math.max(1, ...rows.map((r) => Number(r.events)));
+  const selectStyle = {
+    padding: "7px 10px",
+    borderRadius: 8,
+    border: `1px solid ${p.borderLight}`,
+    background: p.bg,
+    color: p.text,
+    fontSize: 12,
+    fontFamily: font,
+    maxWidth: 220,
+  };
+
+  return (
+    <div style={{ ...cardStyle, marginBottom: 20 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
+        <span style={cardTitleStyle}>Feature usage — breakdown</span>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <select value={eventFilter} onChange={(e) => setEventFilter(e.target.value)} style={selectStyle}>
+            <option value="">All events</option>
+            {eventNames.map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
+          <span style={{ fontSize: 11, color: p.textDim, fontFamily: font }}>by</span>
+          <select value={prop} onChange={(e) => setProp(e.target.value)} style={selectStyle}>
+            {!keys.length && <option value="">No properties yet</option>}
+            {keys.map((k) => (
+              <option key={k} value={k}>{k}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div style={{ opacity: loading && rows.length ? 0.6 : 1, transition: "opacity 0.2s", display: "flex", flexDirection: "column", gap: 10 }}>
+        {rows.map((r) => (
+          <div key={r.value} style={{ display: "grid", gridTemplateColumns: "minmax(90px, 220px) 1fr 110px", gap: 12, alignItems: "center" }}>
+            <span style={{ fontSize: 12, color: p.text, fontFamily: font, fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.value}>
+              {r.value}
+            </span>
+            <div style={{ height: 14 }}>
+              <div style={{ width: `${Math.max(2, (Number(r.events) / max) * 100)}%`, height: "100%", background: chart.series, borderRadius: "0 4px 4px 0" }} />
+            </div>
+            <span style={{ fontSize: 11, fontFamily: mono, color: p.textMuted, textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+              <span style={{ color: p.text, fontWeight: 600 }}>{Number(r.events).toLocaleString()}</span>
+              {" · "}
+              {compact(r.users)} users
+            </span>
+          </div>
+        ))}
+        {rows.length === 0 && (
+          <div style={{ padding: 24, textAlign: "center", fontSize: 12, color: p.textDim, fontFamily: font }}>
+            {prop ? "No data for this property in the selected period." : "Send events with properties (e.g. agent, feature) to break usage down here."}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function LiveFeed() {
   const events = useLiveEvents(50);
   return (
@@ -547,6 +620,8 @@ export default function AnalyticsDashboard() {
           </div>
           <FunnelCard eventNames={eventNames} presetId={preset} />
         </div>
+
+        <BreakdownCard eventNames={eventNames} presetId={preset} />
 
         <LiveFeed />
       </div>

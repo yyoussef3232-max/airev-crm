@@ -97,6 +97,49 @@ export function useEventNames() {
   return names;
 }
 
+export function useBreakdown(presetId, eventFilter, prop) {
+  const [rows, setRows] = useState([]);
+  const [keys, setKeys] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const from = new Date();
+    from.setDate(from.getDate() - 90);
+    supabase
+      .rpc("analytics_property_keys", {
+        from_ts: from.toISOString(),
+        event_filter: eventFilter || null,
+      })
+      .then(({ data, error }) => {
+        if (!error && data) setKeys(data.map((r) => r.key));
+      });
+  }, [eventFilter]);
+
+  useEffect(() => {
+    if (!prop) {
+      setRows([]);
+      return;
+    }
+    setLoading(true);
+    const { from, to } = rangeToWindow(presetId);
+    supabase
+      .rpc("analytics_property_breakdown", {
+        prop,
+        from_ts: from.toISOString(),
+        to_ts: to.toISOString(),
+        event_filter: eventFilter || null,
+        lim: 12,
+      })
+      .then(({ data, error }) => {
+        if (error) console.error("Breakdown error:", error.message);
+        setRows(error ? [] : data || []);
+        setLoading(false);
+      });
+  }, [presetId, eventFilter, prop]);
+
+  return { rows, keys, loading };
+}
+
 export function useFunnel() {
   const [steps, setSteps] = useState([]);
   const [loading, setLoading] = useState(false);

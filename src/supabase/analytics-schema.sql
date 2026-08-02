@@ -93,6 +93,42 @@ language sql stable as $$
   limit 200;
 $$;
 
+-- Feature-usage breakdown: split an event (or all events) by a property value,
+-- e.g. "Agent Call" by agent name, or "$pageview" by $path.
+create or replace function analytics_property_breakdown(
+  prop text,
+  from_ts timestamptz,
+  to_ts timestamptz,
+  event_filter text default null,
+  lim int default 12
+)
+returns table(value text, events bigint, users bigint)
+language sql stable as $$
+  select coalesce(e.properties->>prop, '(not set)') as value,
+         count(*) as events,
+         count(distinct e.distinct_id) as users
+  from analytics_events e
+  where e.created_at >= from_ts and e.created_at < to_ts
+    and (event_filter is null or e.event_name = event_filter)
+  group by 1
+  order by 2 desc
+  limit lim;
+$$;
+
+-- Which property keys exist on recent events, for the breakdown picker.
+create or replace function analytics_property_keys(from_ts timestamptz, event_filter text default null)
+returns table(key text, occurrences bigint)
+language sql stable as $$
+  select k as key, count(*) as occurrences
+  from analytics_events e,
+       lateral jsonb_object_keys(coalesce(e.properties, '{}'::jsonb)) as k
+  where e.created_at >= from_ts
+    and (event_filter is null or e.event_name = event_filter)
+  group by 1
+  order by 2 desc
+  limit 100;
+$$;
+
 -- Sequential funnel: for each step, counts users who did it *after* completing
 -- the previous step (earliest-occurrence matching, Mixpanel-style).
 create or replace function analytics_funnel(step_names text[], from_ts timestamptz, to_ts timestamptz)

@@ -81,6 +81,78 @@ Behavior details:
 - **Auto-collected properties** (Mixpanel-style `$` prefix): `$url`, `$path`,
   `$referrer`, `$browser`, `$os`, `$device`, `$screen_width/height`, `$lib`.
 
+## Instrumenting OnDemand
+
+The dashboard is only as good as the events you send. This is the recommended
+taxonomy for OnDemand — consistent naming ("Object Action") and a small set of
+properties make every chart, funnel, and breakdown work immediately.
+
+### Frontend (in OnDemand's web app)
+
+```js
+// Identity — the moment a user signs in or a session restores:
+od.identify(user.id, { plan: user.plan });
+
+// Core product events:
+od.track("Signup Completed", { method: "google" });
+od.track("Agent Opened",     { agent: "seo-writer", source: "marketplace" });
+od.track("Chat Started",     { agent: "seo-writer" });
+od.track("Feature Used",     { feature: "export-pdf" });
+od.track("Plan Upgraded",    { plan: "pro", amount: 99 });
+
+// On logout:
+od.reset();
+```
+
+### Backend (agent calls, API usage)
+
+Agent executions happen server-side, so track them server-side — same table,
+same anon key, plain HTTP. Node example:
+
+```js
+async function track(event, distinctId, props = {}) {
+  await fetch(`${process.env.SUPABASE_URL}/rest/v1/analytics_events`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: process.env.SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${process.env.SUPABASE_ANON_KEY}`,
+      Prefer: "return=minimal",
+    },
+    body: JSON.stringify([{
+      app_id: "ondemand",
+      event_name: event,
+      distinct_id: String(distinctId),
+      properties: { ...props, $lib: "od-server" },
+    }]),
+  }).catch((e) => console.error("analytics:", e.message));
+}
+
+// In your agent execution handler:
+await track("Agent Call", userId, {
+  agent: agentName,
+  model: "gpt-4o",
+  tokens: usage.total_tokens,
+  latency_ms: elapsed,
+  status: "success",          // or "error"
+});
+```
+
+Use the same user id in `od.identify()` (frontend) and `distinct_id`
+(backend) so unique-user counts line up across both.
+
+### What the dashboard answers once these flow
+
+| Question | Where |
+|---|---|
+| How many unique users this week? | KPI tiles / trend chart (Users) |
+| How many agent calls, and trending how? | Top events + trend |
+| Which agents get used the most? | **Breakdown**: `Agent Call` by `agent` |
+| Which features are used, by how many people? | **Breakdown**: `Feature Used` by `feature` |
+| Which pages do people actually visit? | **Breakdown**: `$pageview` by `$path` |
+| Do signups convert to agent usage? | **Funnel**: Signup Completed → Agent Call |
+| What's happening right now? | Live feed |
+
 ## Dashboard features
 
 - **Date range filter** — today (hourly), last 7/30/90 days; scopes everything.
@@ -88,6 +160,8 @@ Behavior details:
 - **Trend chart** — events or unique users over time, with hover readout and a
   table view.
 - **Top events** — ranked by volume with unique-user counts.
+- **Feature usage breakdown** — split any event (or all events) by any
+  property: agent calls by agent, feature usage by feature, page views by path.
 - **Funnels** — pick 2–5 events; conversion is computed server-side with
   sequential matching (a user must do step N *after* step N−1), like Mixpanel.
   Step choices are remembered per browser.
