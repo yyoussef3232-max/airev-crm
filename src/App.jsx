@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useAuth } from "./useAuth";
 import { useProjects, useTeam } from "./useData";
+import { font, mono, p } from "./theme";
+import AnalyticsDashboard from "./analytics/AnalyticsDashboard";
 
 const STAGES = [
   { id: "lead", label: "Lead", color: "#6B7280" },
@@ -10,24 +12,6 @@ const STAGES = [
   { id: "won", label: "Won", color: "#10B981" },
   { id: "lost", label: "Lost", color: "#EF4444" },
 ];
-
-const font = `'DM Sans', 'Helvetica Neue', sans-serif`;
-const mono = `'JetBrains Mono', 'SF Mono', monospace`;
-
-const p = {
-  bg: "#0F1117",
-  surface: "#181B24",
-  surfaceHover: "#1E2130",
-  border: "#262A36",
-  borderLight: "#2F3441",
-  text: "#E8EAED",
-  textMuted: "#8B8FA3",
-  textDim: "#5D6175",
-  accent: "#6C8EEF",
-  accentSoft: "rgba(108,142,239,0.12)",
-  danger: "#EF4444",
-  dangerSoft: "rgba(239,68,68,0.12)",
-};
 
 function daysSince(dateStr) {
   if (!dateStr) return null;
@@ -105,6 +89,7 @@ export default function App() {
   const { projects, loading: dataLoading, createProject, updateProject, deleteProject, updateStage } = useProjects();
   const { team, addMember, removeMember } = useTeam();
 
+  const [page, setPage] = useState("pipeline");
   const [view, setView] = useState("table");
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ ...emptyForm });
@@ -250,17 +235,27 @@ export default function App() {
       <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 16, marginBottom: 28 }}>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: -0.4 }}>Pipeline<span style={{ color: p.textDim, fontWeight: 400, fontSize: 16, marginLeft: 10 }}>AIREV</span></h1>
+        <div style={{ display: "flex", alignItems: "center", gap: 18, flexWrap: "wrap" }}>
+          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700, letterSpacing: -0.4 }}>{page === "analytics" ? "Analytics" : "Pipeline"}<span style={{ color: p.textDim, fontWeight: 400, fontSize: 16, marginLeft: 10 }}>{page === "analytics" ? "OnDemand" : "AIREV"}</span></h1>
+          <div style={{ display: "flex", borderRadius: 8, border: `1px solid ${p.borderLight}`, overflow: "hidden" }}>
+            {[["pipeline", "Pipeline"], ["analytics", "Analytics"]].map(([id, label]) => (
+              <button key={id} onClick={() => setPage(id)} style={{ padding: "7px 16px", border: "none", background: page === id ? p.accentSoft : "transparent", color: page === id ? p.accent : p.textMuted, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: font }}>{label}</button>
+            ))}
+          </div>
+        </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 12px", borderRadius: 8, background: p.surface, border: `1px solid ${p.border}` }}>
             <div style={{ width: 26, height: 26, borderRadius: "50%", background: `linear-gradient(135deg, ${p.accent}, #A78BFA)`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: "#fff" }}>{(user.user_metadata?.full_name || user.email || "U")[0].toUpperCase()}</div>
             <span style={{ fontSize: 12, color: p.textMuted, fontFamily: font, maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{user.user_metadata?.full_name || user.email}</span>
             <button onClick={signOut} style={{ marginLeft: 4, padding: "3px 8px", borderRadius: 6, border: `1px solid ${p.border}`, background: "transparent", color: p.textDim, fontSize: 11, cursor: "pointer", fontFamily: font }}>Sign out</button>
           </div>
-          <button onClick={openNew} style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: p.accent, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: font, display: "flex", alignItems: "center", gap: 6 }}><span style={{ fontSize: 16, lineHeight: 1 }}>+</span> New Project</button>
+          {page === "pipeline" && <button onClick={openNew} style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: p.accent, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: font, display: "flex", alignItems: "center", gap: 6 }}><span style={{ fontSize: 16, lineHeight: 1 }}>+</span> New Project</button>}
         </div>
       </div>
 
+      {page === "analytics" && <AnalyticsDashboard />}
+
+      {page === "pipeline" && <>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10, marginBottom: 24 }}>
         {[
           { label: "Total", val: stats.total, color: p.text },
@@ -289,6 +284,7 @@ export default function App() {
       </div>
 
       {dataLoading ? <div style={{ padding: 60, textAlign: "center", color: p.textDim }}>Loading projects…</div> : view === "table" ? <TableView /> : <BoardView />}
+      </>}
 
       {editing && (
         <div onClick={() => setEditing(null)} style={{ position: "fixed", inset: 0, zIndex: 100, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, backdropFilter: "blur(4px)" }}>
